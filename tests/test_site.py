@@ -54,8 +54,10 @@ class SiteTests(unittest.TestCase):
      value=a.get(attr,"")
      if not value or value.startswith(("mailto:","tel:")):continue
      u=urlsplit(value)
-     if u.scheme or u.netloc:continue
-     if value.startswith("#"):dest=path
+     if u.scheme or u.netloc:
+      if u.scheme not in ("https","http") or u.hostname != "www.madisonmonroegroup.com":continue
+      dest=ROOT/u.path.lstrip("/")
+     elif value.startswith("#"):dest=path
      else:dest=ROOT/u.path.lstrip("/") if u.path.startswith("/") else path.parent/u.path
      if dest.is_dir():dest=dest/"index.html"
      self.assertTrue(dest.exists(),f"{path}: {value}")
@@ -65,6 +67,29 @@ class SiteTests(unittest.TestCase):
       self.assertIn(u.fragment,[a.get("id") for t,a in target.tags],f"{path}: invalid fragment {value}")
      continue
 
+ def test_service_routes_and_metadata(self):
+  for path,page in self.pages.items():
+   canonical=BASE+str(path.relative_to(ROOT)).replace("index.html","")
+   with self.subTest(page=canonical):
+    self.assertEqual([a.get("href") for t,a in page.tags if t=="link" and a.get("rel")=="canonical"],[canonical])
+    self.assertTrue(any(a.get("content") for t,a in page.tags if t=="meta" and a.get("name")=="description"))
+ def test_legacy_pages_link_to_current_expertise(self):
+  routes={
+   "growth-strategy":"business-growth-strategy",
+   "marketing-strategy":"strategic-brand-positioning",
+   "customer-market-strategy":"customer-insights-analytics",
+   "commercial-performance":"business-growth-strategy",
+   "applied-research":"ai-discoverability-innovation",
+   "executive-advisory":"business-growth-strategy",
+   "strategic-partnerships":"business-growth-strategy",
+  }
+  for old,new in routes.items():
+   page=self.pages[ROOT/"services"/old/"index.html"]
+   self.assertTrue(any(t=="a" and a.get("href")=="/services/"+new+"/" for t,a in page.tags),old)
+ def test_contact_uses_lead_tracking_before_embed(self):
+  html=(ROOT/"contact/index.html").read_text()
+  self.assertEqual(html.count('src="/lead-tracking.js"'),1)
+  self.assertLess(html.index('src="/lead-tracking.js"'),html.index("https://js-na2.hsforms.net/forms/embed/"))
  def test_sitemap_covers_every_html_page(self):
   urls={n.text for n in ET.parse(ROOT/"sitemap.xml").iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
   self.assertEqual(urls,{BASE+str(p.relative_to(ROOT)).replace("index.html","") for p in self.pages})
